@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Pocket Heroes: Neon Arena</title>
+<style>
+body { margin:0; background:#05060a; overflow:hidden; }
+canvas { display:block; margin:auto; }
+</style>
+</head>
+<body>
+
+<canvas id="c"></canvas>
+
+<script>
+const c = document.getElementById("c");
+const ctx = c.getContext("2d");
+c.width = window.innerWidth;
+c.height = window.innerHeight;
+
+// ===== GLOBAL =====
+let state="menu";
+let shake=0;
+let hitStop=0;
+let wave=1;
+
+// ===== SAVE SYSTEM =====
+const SAVE_KEY="ph_save_v1";
+let save=JSON.parse(localStorage.getItem(SAVE_KEY))||{
+ coins:0,
+ upgrades:{dmg:1,hp:1,cd:1}
+};
+function saveGame(){ localStorage.setItem(SAVE_KEY,JSON.stringify(save)); }
+
+// ===== HERO =====
+class Hero{
+ constructor(x,y,type){
+  this.x=x; this.y=y;
+  this.type=type;
+  this.hp=120*save.upgrades.hp;
+  this.maxHp=this.hp;
+  this.cd=0;
+  this.flash=0;
+
+  if(type==="tank"){ this.color="#00f5d4"; this.dmg=0.3*save.upgrades.dmg; }
+  if(type==="mage"){ this.color="#9b5de5"; this.dmg=0.2*save.upgrades.dmg; }
+  if(type==="archer"){ this.color="#fee440"; this.dmg=0.25*save.upgrades.dmg; }
+ }
+
+ draw(){
+  ctx.shadowBlur=15;
+  ctx.shadowColor=this.color;
+  ctx.fillStyle=this.flash>0?"#fff":this.color;
+  ctx.fillRect(this.x,this.y,22,22);
+  ctx.shadowBlur=0;
+
+  ctx.fillStyle="#222";
+  ctx.fillRect(this.x,this.y-10,40,4);
+  ctx.fillStyle="#0f0";
+  ctx.fillRect(this.x,this.y-10,40*(this.hp/this.maxHp),4);
+
+  this.flash*=0.8;
+ }
+
+ attack(e){
+  e.hp-=this.dmg;
+  e.flash=1;
+ }
+
+ skill(){
+  if(this.cd>0) return;
+  this.cd=120;
+
+  enemies.forEach(e=>{
+    e.hp-=10;
+    spawn(e.x,e.y,this.color);
+  });
+
+  shake=10;
+ }
+
+ update(){ if(this.cd>0) this.cd--; }
+}
+
+// ===== ENEMY =====
+class Enemy{
+ constructor(){
+  this.x=c.width;
+  this.y=100+Math.random()*(c.height-200);
+  this.hp=60+wave*10;
+  this.maxHp=this.hp;
+  this.speed=1+wave*0.1;
+  this.flash=0;
+ }
+
+ draw(){
+  ctx.shadowBlur=10;
+  ctx.shadowColor="#ff4d6d";
+  ctx.fillStyle=this.flash>0?"#fff":"#ff4d6d";
+  ctx.fillRect(this.x,this.y,20,20);
+  ctx.shadowBlur=0;
+
+  ctx.fillStyle="#222";
+  ctx.fillRect(this.x,this.y-6,40,4);
+  ctx.fillStyle="#ff0";
+  ctx.fillRect(this.x,this.y-6,40*(this.hp/this.maxHp),4);
+
+  this.flash*=0.8;
+ }
+
+ update(){ this.x-=this.speed; }
+}
+
+// ===== PARTICLES =====
+let particles=[];
+function spawn(x,y,color){
+ for(let i=0;i<15;i++){
+  particles.push({
+   x,y,
+   dx:(Math.random()-0.5)*4,
+   dy:(Math.random()-0.5)*4,
+   life:20,
+   color
+  });
+ }
+}
+
+// ===== DATA =====
+let heroes=[], enemies=[];
+
+function start(){
+ heroes=[
+  new Hero(80,150,"tank"),
+  new Hero(80,250,"mage"),
+  new Hero(80,350,"archer")
+ ];
+ enemies=[];
+ wave=1;
+ state="play";
+}
+
+// ===== INPUT =====
+c.addEventListener("touchstart", e=>{
+ let x=e.touches[0].clientX;
+
+ if(state==="menu") start();
+ else if(state==="play"){
+  if(x < c.width/3) heroes[0].skill();
+  else if(x < 2*c.width/3) heroes[1].skill();
+  else heroes[2].skill();
+ }
+ else if(state==="over") start();
+});
+
+// ===== SPAWN =====
+setInterval(()=>{
+ if(state==="play") enemies.push(new Enemy());
+},900);
+
+// ===== LOOP =====
+function loop(){
+
+ if(hitStop>0){ hitStop--; return requestAnimationFrame(loop); }
+
+ ctx.save();
+
+ if(shake>0){
+  ctx.translate(Math.random()*shake-shake/2,Math.random()*shake-shake/2);
+  shake*=0.8;
+ }
+
+ let g=ctx.createLinearGradient(0,0,0,c.height);
+ g.addColorStop(0,"#0b132b");
+ g.addColorStop(1,"#1c2541");
+ ctx.fillStyle=g;
+ ctx.fillRect(0,0,c.width,c.height);
+
+ if(state==="menu"){
+  ctx.fillStyle="#fff";
+  ctx.font="28px monospace";
+  ctx.fillText("POCKET HEROES", c.width/2-150,200);
+  ctx.fillText("Tap to Start", c.width/2-100,260);
+ }
+
+ if(state==="play"){
+  heroes.forEach(h=>{h.update(); h.draw();});
+
+  enemies.forEach((e,ei)=>{
+   e.update(); e.draw();
+
+   heroes.forEach(h=>{
+    if(Math.abs(h.y-e.y)<30) h.attack(e);
+   });
+
+   if(e.hp<=0){
+    spawn(e.x,e.y,"orange");
+    enemies.splice(ei,1);
+    hitStop=2;
+   }
+
+   if(e.x<100){
+    save.coins += wave*10;
+    saveGame();
+    state="over";
+   }
+  });
+
+  particles.forEach((p,i)=>{
+   p.x+=p.dx; p.y+=p.dy; p.life--;
+   ctx.globalAlpha=p.life/20;
+   ctx.fillStyle=p.color;
+   ctx.fillRect(p.x,p.y,3,3);
+   ctx.globalAlpha=1;
+   if(p.life<=0) particles.splice(i,1);
+  });
+
+  ctx.fillStyle="#fff";
+  ctx.fillText("Wave "+wave, 20,30);
+
+  if(enemies.length===0) wave++;
+ }
+
+ if(state==="over"){
+  ctx.fillStyle="#fff";
+  ctx.fillText("Game Over", c.width/2-80,200);
+  ctx.fillText("Coins: "+save.coins, c.width/2-80,240);
+  ctx.fillText("Tap to Retry", c.width/2-100,280);
+ }
+
+ ctx.restore();
+ requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+
+</body>
+</html>
